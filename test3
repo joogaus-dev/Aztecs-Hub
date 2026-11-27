@@ -1,0 +1,863 @@
+local API: any = ...
+
+local function Stub(_name: string): any
+    return setmetatable({}, {
+        __index = function(_, Key)
+            if Key == "new" then
+                return function()
+                    local Self: any = {}
+                    Self.Value = 0
+                    Self.Gap = 0
+                    Self.Open = false
+                    Self.Glow = 0
+                    return Self
+                end
+            end
+            return function() end
+        end,
+    })
+end
+
+local Modules: { [string]: any } = {}
+setmetatable(Modules, {
+    __index = function(T, Key)
+        local M = Stub(Key)
+        T[Key] = M
+        return M
+    end,
+})
+
+local import: (string) -> any = function(Name: string): any
+    return Modules[Name]
+end
+
+local Config = {
+    DEFAULTS = {},
+    PARENT = {},
+    CHOICES = {},
+    MOVE_KEYS = {},
+    MOVE_INPUTS = {},
+    GUARD_TARGETS = { "Ball", "Closest", "Manual" },
+    GUARD_BALL = "Ball",
+    DUNK_TYPES = { "Both", "Layup", "Dunk" },
+    DUNK_BOTH = "Both",
+    CONTEST_STYLES = { "Text", "Bar", "None" },
+    CONTEST_COLORS = { "Auto", "Custom" },
+    COMBO_NAMES = { "Halo", "Big Drop Step", "Signature" },
+}
+
+local Defaults: { [string]: any } = {
+    AutoGreen = false, GreenOffset = 0, TapShoot = false, AutoPing = true, PingComp = 0,
+    PerfectChance = 50, AutoCalibrate = false, LayupGreen = false, RimFront = false, SafeMode = false,
+    OpenShot = false, OpenShotNumber = false, OpenShotGlow = false, GlowStrength = 50,
+    OpenShotBall = false, ContestRange = 8, ContestStyle = "Text", ContestWho = false,
+    ContestFoeMark = false, ContestTextSize = 14, ContestHeight = 4, ContestColorMode = "Auto",
+    ContestLabelColor = Color3.fromRGB(255, 255, 255), ContestViewRange = 120, ContestOpacity = 1,
+    AutoShoot = false, ShootRange = 25, ShootDelay = 0, OpenOnly = false, OpenRange = 8,
+    IgnoreContest = 0, MaxContest = 100, MinShot = 0, MaxShot = 60, PlantedShot = false,
+    AutoDunk = false, DunkType = "Both", DunkMove = false, DunkRange = 25, DunkOpenOnly = false,
+    AutoGuard = false, GuardMove = false, AntiAnkle = false, GuardTarget = "Ball",
+    GuardRange = 14, GuardGap = 12, GuardFacing = false,
+    AutoSteal = false, StealRange = 7, StealAlways = false, StealFacing = false, AvoidFouls = false,
+    AutoBlock = false, BlockRange = 9, ReadFakes = false, BlockDelay = 0,
+    AutoRebound = false, ReboundRange = 8, BallMagnet = false, MagnetRange = 20,
+    MoveKeys = false, BlockDribbleKeys = false, ComboMoves = "Halo", DribbleCombo = false,
+    ComboOnce = false, ComboGuarded = false, AutoAnkle = false, AutoPass = false, AutoDribble = false,
+    PassPressure = 6, DribbleRange = 8,
+    DribbleGlide = false, DribbleGlideSpeed = 10, DribbleGlideStrength = 50, DribbleGlideTime = 600,
+    GatherGlide = false, GatherGlideSpeed = 12, GatherGlideStrength = 50, GatherGlideTime = 600,
+    ShotGlide = false, ShotGlideSpeed = 8, ShotGlideStrength = 50, ShotGlideTime = 600,
+    AlwaysSprint = false, FullSpeed = false, InfStamina = false, CustomSpeed = false, WalkSpeed = 16,
+    NoStun = false, NoDebounce = false, NoCold = false, AutoSpot = false, AutoQueue = false,
+    Esp = false, EspTeam = false, EspStamina = false, EspBallOnly = false,
+    EspDistance = 300, EspTextSize = 14,
+    ThreePointLine = false, DunkZones = false, ShotRangeViz = false, RangeViz = false,
+    ColorEnemy = Color3.fromRGB(255, 80, 80),
+    ColorTeam = Color3.fromRGB(80, 180, 255),
+    ColorHolder = Color3.fromRGB(255, 210, 80),
+    StealColor = Color3.fromRGB(255, 120, 80),
+    GuardColor = Color3.fromRGB(120, 200, 255),
+    BlockColor = Color3.fromRGB(180, 140, 255),
+    ShotColor = Color3.fromRGB(120, 255, 160),
+}
+Config.DEFAULTS = Defaults
+Config.PARENT = { GuardMove = "AutoGuard", AutoDribble = "MoveKeys" }
+Config.CHOICES = {
+    GuardTarget = Config.GUARD_TARGETS,
+    DunkType = Config.DUNK_TYPES,
+    ContestStyle = Config.CONTEST_STYLES,
+    ContestColorMode = Config.CONTEST_COLORS,
+    ComboMoves = Config.COMBO_NAMES,
+}
+Config.MOVE_KEYS = {
+    { "Crossover", "Crossover" }, { "Hesitation", "Hesitation" }, { "Tween", "Tween" },
+    { "Double Crossover", "DoubleCrossover" }, { "Behind Back", "BehindBack" },
+    { "Spin", "Spin" }, { "Half Spin", "HalfSpin" }, { "Step Back", "StepBack" },
+    { "Snatch Back", "SnatchBack" }, { "Breakdown", "Breakdown" },
+    { "Double Behind Back", "DoubleBehindBack" }, { "Combo", "Combo" }, { "Switch Hand", "SwitchHand" },
+}
+Config.MOVE_INPUTS = {
+    Crossover = { R = "Q", L = "E" }, Hesitation = { R = "Q", L = "E" }, Tween = { R = "Q", L = "E" },
+    DoubleCrossover = { R = "Q", L = "E" }, BehindBack = { R = "Q", L = "E" }, Spin = { R = "Q", L = "E" },
+    HalfSpin = { R = "Q", L = "E" }, StepBack = { R = "Q", L = "E" }, SnatchBack = { R = "Q", L = "E" },
+    Breakdown = { R = "Q", L = "E" }, DoubleBehindBack = { R = "Q", L = "E" },
+    Combo = { R = "Q", L = "E" }, SwitchHand = { R = "Q", L = "E" },
+}
+
+local Changelog = {
+    VERSION = "1.0.0",
+    DATE = os.date("%Y-%m-%d"),
+    GROUPS = {},
+    HISTORY = {},
+    CLOSING = "",
+}
+
+local PRESET_FLAGS = {
+    "AutoGreen", "PerfectChance", "AutoCalibrate", "OpenShot", "AutoShoot", "AutoDunk",
+    "AutoGuard", "GuardMove", "AutoSteal", "AutoBlock", "AutoRebound",
+    "MoveKeys", "BlockDribbleKeys", "DribbleCombo", "AutoPass", "AutoDribble",
+    "DribbleGlide", "GatherGlide", "ShotGlide",
+    "AlwaysSprint", "FullSpeed", "NoStun", "NoDebounce", "NoCold",
+    "Esp", "EspTeam", "EspStamina", "ThreePointLine", "DunkZones", "ShotRangeViz", "RangeViz",
+}
+
+local function studs(Value: number): string
+    return (string.gsub(string.format("%.1f", Value), "%.0$", "")) .. " studs"
+end
+local function fraction(Value: number): string
+    return string.format("%.2f", Value)
+end
+local function milliseconds(Value: number): string
+    return string.format("%+d ms", math.floor(Value + 0.5))
+end
+local function percent(Value: number): string
+    return string.format("%d%%", math.floor(Value + 0.5))
+end
+local function number(Value: number): string
+    return tostring(math.floor(Value + 0.5))
+end
+local function length(Value: number): string
+    return string.format("%d ms", math.floor(Value + 0.5))
+end
+local function delay(Value: number): string
+    return if Value <= 0 then "Instant" else string.format("%d ms", math.floor(Value + 0.5))
+end
+
+local function preset(On: { [string]: any }): { [string]: any }
+    local Values: { [string]: any } = {}
+    for _, Flag in PRESET_FLAGS do
+        local Default = Config.DEFAULTS[Flag]
+        Values[Flag] = if On[Flag] ~= nil then On[Flag] elseif type(Default) == "boolean" and not Config.PARENT[Flag] then false else Default
+    end
+    for Flag, Value in On do
+        if Values[Flag] == nil and Config.DEFAULTS[Flag] ~= nil then
+            Values[Flag] = Value
+        end
+    end
+    return Values
+end
+
+local Interface = {}
+
+function Interface.build(ui: any, actions: { [string]: any }?)
+    local defaults = Config.DEFAULTS
+    local function act(name: string, ...: any)
+        local run = if actions then actions[name] else nil
+        if type(run) == "function" then
+            pcall(run, ...)
+        end
+    end
+
+    local presets = {
+        { Name = "Off", Values = preset({}) },
+        { Name = "Casual", Values = preset({ AutoGreen = true, PerfectChance = 85, AutoCalibrate = true, OpenShot = true }) },
+        { Name = "Legit", Values = preset({ AutoGreen = true, PerfectChance = 100, AutoCalibrate = true, OpenShot = true, AutoGuard = true, DribbleGlide = true }) },
+        {
+            Name = "Full",
+            Values = preset({
+                AutoGreen = true, PerfectChance = 100, AutoCalibrate = true, OpenShot = true, AutoShoot = true, AutoDunk = true,
+                AutoGuard = true, GuardMove = true, AutoSteal = true, AutoBlock = true, AutoRebound = true,
+                MoveKeys = false, BlockDribbleKeys = false, DribbleCombo = false, AutoPass = true, AutoDribble = true,
+                DribbleGlide = true, GatherGlide = true, ShotGlide = true,
+                AlwaysSprint = false, FullSpeed = true, NoStun = true, NoDebounce = true, NoCold = true,
+                Esp = true, EspTeam = true, EspStamina = true, ThreePointLine = true, DunkZones = true, ShotRangeViz = true, RangeViz = true,
+            }),
+        },
+        {
+            Name = "Blacktop 1s",
+            Values = preset({
+                AutoGreen = true, PerfectChance = 100, AutoCalibrate = true, OpenShot = true,
+                AutoGuard = true, GuardMove = true, AutoSteal = true, AutoBlock = true, AutoRebound = true,
+                DribbleGlide = true, GatherGlide = true, AlwaysSprint = false, NoStun = true,
+                GuardTarget = Config.GUARD_BALL, GuardRange = 14, GuardGap = 12, StealRange = 7, BlockRange = 9, ReboundRange = 8,
+                DribbleGlideSpeed = 11, GatherGlideSpeed = 14, AutoPing = true,
+            }),
+        },
+        {
+            Name = "Slide",
+            Values = preset({
+                AutoGreen = true, PerfectChance = 100, AutoCalibrate = true, OpenShot = true,
+                DribbleGlide = true, GatherGlide = true, ShotGlide = true,
+                DribbleGlideSpeed = 13, GatherGlideSpeed = 15, ShotGlideSpeed = 8, DribbleGlideStrength = 60, GatherGlideStrength = 100, ShotGlideStrength = 60,
+                FullSpeed = true, AutoPing = true,
+            }),
+        },
+        {
+            Name = "Big Man",
+            Values = preset({
+                AutoGreen = true, PerfectChance = 100, AutoCalibrate = true, OpenShot = true, AutoDunk = true,
+                AutoBlock = true, AutoRebound = true, AutoGuard = true, NoStun = true,
+                DunkType = Config.DUNK_BOTH, BlockRange = 11, ReboundRange = 10, ComboMoves = "Big Drop Step", AutoPing = true,
+            }),
+        },
+    }
+
+    local function presetCard(Index: number, Text: string, Icon: string): { [string]: any }
+        local values = presets[Index].Values
+        local function matches(): boolean
+            for flag, value in values do
+                if ui:get(flag) ~= value then
+                    return false
+                end
+            end
+            return true
+        end
+        return {
+            Title = presets[Index].Name,
+            Icon = Icon,
+            Text = Text,
+            Active = matches,
+            Callback = function(window: any)
+                for flag, value in values do
+                    ui:set(flag, value)
+                end
+                window:announce(presets[Index].Name .. " preset applied")
+            end,
+        }
+    end
+
+    ui:home({
+        QuickStart = {
+            presetCard(2, "Auto Green, sometimes misses", "target"),
+            presetCard(3, "Green, guard and glide", "shield"),
+            presetCard(4, "Every helper, visual and status option on", "zap"),
+            presetCard(1, "Every feature off", "eye"),
+        },
+    })
+
+    local function toggle(name: string, flag: string): { [string]: any }
+        return { Name = name, Flag = flag, Default = defaults[flag] }
+    end
+    local function slider(name: string, flag: string, low: number, high: number, step: number, format: ((number) -> string)?): { [string]: any }
+        return { Name = name, Flag = flag, Min = low, Max = high, Step = step, Default = defaults[flag], Format = format }
+    end
+    local function note(text: string): { [string]: any }
+        return { Type = "Note", Text = text }
+    end
+
+    local shootTab = ui:tab("Shoot")
+    local shoot = shootTab:section("SHOOT")
+    shoot:presets({ Name = "Preset", Presets = presets })
+    shoot:cards({
+        Columns = 2,
+        Pack = true,
+        Items = {
+            {
+                Title = "Auto Green",
+                Text = "Lets go of your shot on the green. Press or hold E, a short press still greens",
+                Flag = "AutoGreen",
+                Default = defaults.AutoGreen,
+                Keywords = "release perfect timing shoot tap ping meter",
+                Controls = {
+                    slider("Release Timing", "GreenOffset", -60, 60, 1, milliseconds),
+                    {
+                        Name = "Tap To Shoot",
+                        Flag = "TapShoot",
+                        Default = defaults.TapShoot,
+                        Keywords = "tap one tap shoot quick",
+                        Info = {
+                            Title = "Tap To Shoot",
+                            Lines = {
+                                "One quick tap of E starts the shot and",
+                                "Auto Green lets go on the green for you.",
+                                "",
+                                "Off: a tap shorter than the game's shoot",
+                                "delay stays a pump fake or hop step. Any",
+                                "press the game counts as a shot is held",
+                                "and let go once, on the green.",
+                            },
+                            Width = 360,
+                        },
+                    },
+                },
+                Advanced = {
+                    toggle("Auto Ping Compensation", "AutoPing"),
+                    {
+                        Name = "Manual Ping Compensation",
+                        Flag = "PingComp",
+                        Min = 0, Max = 100, Step = 5,
+                        Default = defaults.PingComp,
+                        Format = percent,
+                        Disabled = function(): boolean
+                            return ui:get("AutoPing") ~= false
+                        end,
+                    },
+                    slider("Perfect Chance", "PerfectChance", 0, 100, 5, percent),
+                    toggle("Self Calibrate", "AutoCalibrate"),
+                    {
+                        Type = "Button",
+                        Name = "Reset Calibration",
+                        Label = "Reset",
+                        Callback = function()
+                            act("resetCalibration")
+                        end,
+                    },
+                    toggle("Time Layups and Dunks", "LayupGreen"),
+                    toggle("Stay In Front Of Rim", "RimFront"),
+                    {
+                        Name = "Compatibility Fix",
+                        Keywords = "safe mode compatibility executor hook",
+                        Flag = "SafeMode",
+                        Default = defaults.SafeMode,
+                        Info = {
+                            Title = "Compatibility Fix",
+                            Lines = {
+                                "Auto Green normally hooks into the game to let go",
+                                "at the perfect time. Some executors cant do that.",
+                                "",
+                                "This turns the hook off. It only presses and",
+                                "releases the shoot key, so it works on any executor.",
+                                "",
+                                "Turn it on if Auto Green errors or does nothing.",
+                                "Your shots might be a tiny bit less perfect.",
+                            },
+                            Width = 360,
+                        },
+                    },
+                },
+            },
+            {
+                Title = "Shot Contest",
+                Name = "Shot Contest",
+                Text = "Shows how contested your shot is: open, contested or smothered",
+                Flag = "OpenShot",
+                Default = defaults.OpenShot,
+                Keywords = "shot contest contested open look number defender",
+                Controls = {
+                    toggle("Contest Label Over Head", "OpenShotNumber"),
+                    toggle("Contest Colors On Character", "OpenShotGlow"),
+                },
+                Advanced = {
+                    slider("Glow Strength", "GlowStrength", 10, 100, 5, percent),
+                    toggle("Only With Ball", "OpenShotBall"),
+                    slider("Contest Range", "ContestRange", 3, 15, 0.5, studs),
+                    { Type = "Dropdown", Name = "Label Style", Flag = "ContestStyle", Values = Config.CONTEST_STYLES, Default = defaults.ContestStyle },
+                    toggle("Show Who Contests", "ContestWho"),
+                    toggle("Mark The Contester", "ContestFoeMark"),
+                    slider("Label Size", "ContestTextSize", 9, 24, 1, number),
+                    slider("Label Height", "ContestHeight", 2, 8, 0.2, studs),
+                    { Type = "Dropdown", Name = "Label Color", Flag = "ContestColorMode", Values = Config.CONTEST_COLORS, Default = defaults.ContestColorMode },
+                    { Type = "Color", Name = "Custom Label Color", Flag = "ContestLabelColor", Default = defaults.ContestLabelColor },
+                    slider("Label View Distance", "ContestViewRange", 20, 300, 10, studs),
+                    slider("Label Opacity", "ContestOpacity", 0.2, 1, 0.05, fraction),
+                },
+            },
+            {
+                Title = "Auto Shoot",
+                Text = "Takes the shot when you are open and in range",
+                Flag = "AutoShoot",
+                Default = defaults.AutoShoot,
+                Controls = { slider("Shoot Range", "ShootRange", 8, 45, 1, studs) },
+                Advanced = {
+                    slider("Shoot Delay", "ShootDelay", 0, 1500, 50, delay),
+                    toggle("Only When Open", "OpenOnly"),
+                    slider("Open Range", "OpenRange", 2, 30, 1, studs),
+                    slider("Ignore Contest", "IgnoreContest", 0, 100, 5, percent),
+                    slider("Max Contest", "MaxContest", 0, 100, 5, percent),
+                    slider("Min Shot Distance", "MinShot", 0, 60, 1, studs),
+                    slider("Max Shot Distance", "MaxShot", 10, 120, 1, studs),
+                    {
+                        Name = "Planted Shot",
+                        Flag = "PlantedShot",
+                        Default = defaults.PlantedShot,
+                        Keywords = "no moving shot stand still stationary planted",
+                        Info = {
+                            Title = "Planted Shot",
+                            Lines = {
+                                "Auto Shoot only shoots while you stand still,",
+                                "and your jump shots go up as standing shots:",
+                                "your move keys are paused from the press",
+                                "until the shot leaves, so no moving shot.",
+                                "Layups and dunks are left alone.",
+                            },
+                            Width = 360,
+                        },
+                    },
+                    note("the defender check uses contest range from the shot contest card"),
+                },
+            },
+            {
+                Title = "Auto Dunk",
+                Text = "Dunks from the right spot when a rim is ahead",
+                Flag = "AutoDunk",
+                Default = defaults.AutoDunk,
+                Controls = {
+                    { Type = "Dropdown", Name = "Dunk Type", Flag = "DunkType", Values = Config.DUNK_TYPES, Default = defaults.DunkType, Segment = true },
+                },
+                Advanced = {
+                    toggle("Move Me To The Rim (!)", "DunkMove"),
+                    slider("Dunk Range", "DunkRange", 10, 60, 1, studs),
+                    toggle("Only When Open", "DunkOpenOnly"),
+                    note("only when open uses open range from the auto shoot card"),
+                },
+            },
+        },
+    })
+
+    local defendTab = ui:tab("Defend")
+    local defend = defendTab:section("DEFEND")
+    defend:cards({
+        Columns = 2,
+        Pack = true,
+        Items = {
+            {
+                Title = "Auto Guard",
+                Text = "Holds guard on your man once he is close and slides with him between him and the rim",
+                Flag = "AutoGuard",
+                Default = defaults.AutoGuard,
+                Controls = {
+                    toggle("Move With Him", "GuardMove"),
+                    {
+                        Name = "Anti Ankle Break",
+                        Flag = "AntiAnkle",
+                        Default = defaults.AntiAnkle,
+                        Keywords = "ankle break crossover blow by recover",
+                        Info = {
+                            Title = "Anti Ankle Break",
+                            Lines = {
+                                "Gives ground when your man starts a move",
+                                "and sprints you back in front after a blow by.",
+                                "Works with Move With Him on.",
+                            },
+                            Width = 360,
+                        },
+                    },
+                    { Type = "Dropdown", Name = "Guard", Flag = "GuardTarget", Values = Config.GUARD_TARGETS, Default = defaults.GuardTarget, Segment = true },
+                },
+                Advanced = {
+                    slider("Guard Range", "GuardRange", 5, 40, 1, studs),
+                    slider("Move Distance", "GuardGap", 5, 30, 1, studs),
+                    toggle("Guard Only When Facing", "GuardFacing"),
+                },
+            },
+            {
+                Title = "Auto Steal",
+                Text = "Reaches in on the handler while he stands still",
+                Flag = "AutoSteal",
+                Default = defaults.AutoSteal,
+                Controls = { slider("Steal Range", "StealRange", 3, 15, 1, studs) },
+                Advanced = {
+                    toggle("Always Attempt", "StealAlways"),
+                    toggle("Only When Facing", "StealFacing"),
+                    toggle("Avoid Fouls", "AvoidFouls"),
+                },
+            },
+            {
+                Title = "Auto Block",
+                Text = "Jumps when someone close to you starts a shot",
+                Flag = "AutoBlock",
+                Default = defaults.AutoBlock,
+                Controls = { slider("Block Range", "BlockRange", 4, 20, 1, studs) },
+                Advanced = {
+                    toggle("Read Fakes", "ReadFakes"),
+                    slider("Block Delay", "BlockDelay", 0, 400, 10, delay),
+                },
+            },
+            {
+                Title = "Auto Rebound",
+                Text = "Jumps for a ball coming off the rim",
+                Flag = "AutoRebound",
+                Default = defaults.AutoRebound,
+                Controls = { slider("Rebound Range", "ReboundRange", 3, 16, 1, studs) },
+                Advanced = {
+                    toggle("Ball Magnet (!)", "BallMagnet"),
+                    slider("Magnet Range", "MagnetRange", 5, 50, 1, studs),
+                },
+            },
+        },
+    })
+
+    local handleTab = ui:tab("Handle")
+    local handle = handleTab:section("HANDLE")
+    handle:cards({
+        Columns = 2,
+        Pack = true,
+        Items = {
+            {
+                Title = "Move Keys",
+                Text = "Press your own key to play a dribble move, bind them below",
+                Flag = "MoveKeys",
+                Default = defaults.MoveKeys,
+                Name = "Move Keybinds",
+                Keywords = "dribble crossover hesitation spin keys",
+                Controls = {
+                    toggle("Block Game Dribble Keys", "BlockDribbleKeys"),
+                },
+            },
+            {
+                Title = "Combos",
+                Text = "Plays a chain of moves once per key press, or by itself while you are guarded",
+                Keywords = "combo halo spin big man macro loop guarded auto play stop after one loop",
+                Controls = {
+                    { Type = "Dropdown", Name = "Combo", Flag = "ComboMoves", Values = Config.COMBO_NAMES, Default = defaults.ComboMoves },
+                    { Type = "Button", Name = "Play Combo", Label = "Play", Bind = "PlayCombo", Callback = function()
+                        act("playCombo")
+                    end },
+                    toggle("Loop Combo", "DribbleCombo"),
+                    toggle("Stop After One Loop", "ComboOnce"),
+                    toggle("Only When Guarded", "ComboGuarded"),
+                    note("only when guarded uses guarded distance from the ball handler card"),
+                },
+            },
+            {
+                Title = "Auto Ankle Break",
+                Text = "Crosses the other way the moment your defender leans or slides",
+                Flag = "AutoAnkle",
+                Default = defaults.AutoAnkle,
+                Keywords = "ankle break crossover beat defender",
+            },
+            {
+                Title = "Ball Handler",
+                Text = "Passes and moves for you when a defender is on you",
+                Controls = { toggle("Pass To Open Teammate", "AutoPass"), toggle("Moves When Guarded", "AutoDribble") },
+                Advanced = {
+                    slider("Pressure Distance", "PassPressure", 2, 15, 1, studs),
+                    slider("Guarded Distance", "DribbleRange", 3, 15, 1, studs),
+                },
+            },
+        },
+    })
+
+    local names: { [string]: string } = {}
+    for _, entry in Config.MOVE_KEYS do
+        names[entry[2]] = entry[1]
+    end
+    local tiles = {}
+    for _, move in { "Crossover", "Hesitation", "Tween", "DoubleCrossover", "BehindBack", "Spin", "HalfSpin", "StepBack", "SnatchBack", "Breakdown", "DoubleBehindBack", "Combo", "SwitchHand" } do
+        local inputs = Config.MOVE_INPUTS[move]
+        table.insert(tiles, {
+            Name = names[move] or move,
+            Sub = "Right hand: " .. inputs.R .. "\nLeft hand: " .. inputs.L,
+            Bind = "Move" .. move,
+            Callback = function()
+                act("playMove", move)
+            end,
+        })
+    end
+    handle:grid({ Items = tiles, Columns = 3, TileHeight = 78 })
+    handle:cards({
+        Columns = 2,
+        Pack = true,
+        Items = {
+            {
+                Title = "Dribble Glide",
+                Text = "Keeps your speed through a dribble move, your move keys steer it",
+                Flag = "DribbleGlide",
+                Default = defaults.DribbleGlide,
+                Controls = { slider("Top Speed", "DribbleGlideSpeed", 6, 15, 1, number) },
+                Advanced = {
+                    slider("Strength", "DribbleGlideStrength", 0, 100, 5, percent),
+                    slider("Length", "DribbleGlideTime", 350, 1200, 10, length),
+                },
+            },
+            {
+                Title = "Gather Step Glide",
+                Text = "Keeps your full run speed through a hop step or gather toward the rim, then eases off. It stays off inside layup range",
+                Flag = "GatherGlide",
+                Default = defaults.GatherGlide,
+                Controls = { slider("Top Speed", "GatherGlideSpeed", 4, 16, 1, number) },
+                Advanced = {
+                    slider("Strength", "GatherGlideStrength", 0, 100, 5, percent),
+                    slider("Length", "GatherGlideTime", 350, 1200, 10, length),
+                },
+            },
+            {
+                Title = "Shot Glide",
+                Text = "Keeps you moving on your line as the shot starts, then eases off. It never carries you into layup range",
+                Flag = "ShotGlide",
+                Default = defaults.ShotGlide,
+                Controls = { slider("Top Speed", "ShotGlideSpeed", 3, 16, 1, number) },
+                Advanced = {
+                    slider("Strength", "ShotGlideStrength", 0, 100, 5, percent),
+                    slider("Length", "ShotGlideTime", 350, 1200, 10, length),
+                },
+            },
+        },
+    })
+
+    local playerTab = ui:tab("Player")
+    local player = playerTab:section("PLAYER")
+    player:cards({
+        Columns = 2,
+        Pack = true,
+        Items = {
+            {
+                Title = "Speed And Stamina",
+                Text = "Sprinting and staying fast when tired",
+                Controls = { toggle("Always Sprint", "AlwaysSprint"), toggle("Always Full Speed", "FullSpeed"), toggle("Full Stamina Bar (client only)", "InfStamina") },
+                Advanced = { toggle("Custom Walk Speed (!)", "CustomSpeed"), slider("Walk Speed", "WalkSpeed", 8, 20, 1, number) },
+            },
+            {
+                Title = "Status",
+                Text = "Clears what the game slows you down with",
+                Controls = { toggle("No Stun", "NoStun"), toggle("No Debounce", "NoDebounce"), toggle("No Cold Zone", "NoCold") },
+            },
+            {
+                Title = "Park",
+                Text = "Takes a spot for you at the park courts",
+                Keywords = "spot queue park join next game",
+                Controls = {
+                    toggle("Auto Take Spot", "AutoSpot"),
+                    toggle("Auto Queue", "AutoQueue"),
+                },
+            },
+            {
+                Title = "Share Config",
+                Text = "Your settings as one short code, or someone else's",
+                Keywords = "config share export import code copy paste preset blacktop slide",
+                Controls = {
+                    {
+                        Type = "Button",
+                        Name = "Export Code",
+                        Label = "Copy",
+                        Callback = function(window: any)
+                            if type(window) == "table" and type(window.copyConfigCode) == "function" then
+                                window:copyConfigCode()
+                            else
+                                act("notify", "This menu version cannot share codes")
+                            end
+                        end,
+                    },
+                    {
+                        Type = "Button",
+                        Name = "Import Code",
+                        Label = "Paste",
+                        Callback = function(window: any)
+                            if type(window) == "table" and type(window.importConfigCode) == "function" then
+                                window:importConfigCode()
+                            else
+                                act("notify", "This menu version cannot import codes")
+                            end
+                        end,
+                    },
+                },
+            },
+        },
+    })
+
+    local visualTab = ui:tab("Visuals")
+    local visual = visualTab:section("VISUALS")
+    visual:cards({
+        Columns = 2,
+        Pack = true,
+        Items = {
+            {
+                Title = "Court",
+                Text = "Lines and zones drawn on the floor",
+                Controls = { toggle("Three Point Line", "ThreePointLine"), toggle("Dunk Zones", "DunkZones"), toggle("Auto Shot Range", "ShotRangeViz"), toggle("My Ranges", "RangeViz") },
+            },
+            {
+                Title = "Players",
+                Text = "Names, positions and stamina over players",
+                Flag = "Esp",
+                Name = "Player ESP",
+                Default = defaults.Esp,
+                Controls = { toggle("Show Teammates", "EspTeam"), toggle("Show Stamina", "EspStamina"), toggle("Ball Handler Only", "EspBallOnly") },
+                Advanced = {
+                    slider("Max Distance", "EspDistance", 50, 600, 10, studs),
+                    slider("Text Size", "EspTextSize", 9, 22, 1, number),
+                },
+            },
+        },
+    })
+    visual:palette({
+        Title = "Colors",
+        Text = "The colors of the lines, rings and labels",
+        Items = {
+            { Type = "Color", Name = "Enemy", Flag = "ColorEnemy", Default = defaults.ColorEnemy },
+            { Type = "Color", Name = "Teammate", Flag = "ColorTeam", Default = defaults.ColorTeam },
+            { Type = "Color", Name = "Ball Holder", Flag = "ColorHolder", Default = defaults.ColorHolder },
+            { Type = "Color", Name = "Steal Range", Flag = "StealColor", Default = defaults.StealColor },
+            { Type = "Color", Name = "Guard Range", Flag = "GuardColor", Default = defaults.GuardColor },
+            { Type = "Color", Name = "Block Range", Flag = "BlockColor", Default = defaults.BlockColor },
+            { Type = "Color", Name = "Shot Range And Lines", Flag = "ShotColor", Default = defaults.ShotColor },
+        },
+    })
+
+    local helpTab = ui:tab("Help")
+    local help = helpTab:section("HELP")
+    help:cards({
+        Columns = 2,
+        Pack = true,
+        Items = {
+            {
+                Title = "Open And Hide",
+                Text = "right shift opens and hides the menu",
+                Keywords = "menu key open hide reopen right shift start hidden",
+                Controls = { note("u can change the key in keybinds, with start hidden on the menu stays closed until u press it") },
+            },
+            {
+                Title = "Shooting",
+                Text = "auto green and tap to shoot are on the shoot page",
+                Keywords = "tap to shoot release timing ping green",
+                Controls = { note("ping is the number in the watermark top left, auto ping sets the release for ur ping so keep release timing at 0 first, + is later and - is earlier, only move it 5 ms at a time if u keep seeing early or late, works with the shot meter hidden too, and with auto green on every dunk it takes is timed for u") },
+            },
+            {
+                Title = "Ignore Contest",
+                Text = "what it does for auto shoot",
+                Keywords = "ignore contest open defender auto shoot anti contest",
+                Controls = { note("its how much auto shoot and the open checks ignore defenders, the game still rates the shot by its own contest so its not an anti contest") },
+            },
+            {
+                Title = "Combos",
+                Text = "combos, loop combo and stop after one loop are on the handle page",
+                Keywords = "combo loop stop after one loop guarded halo big signature",
+                Controls = { note("play combo: bind a key and one press plays the chain once, loop combo plays it by itself, only when guarded waits for a defender inside guarded distance, stop after one loop turns the loop off after one run, big, halo and signature combos are in the list") },
+            },
+            {
+                Title = "Move Keys",
+                Text = "ur own keys for dribble moves",
+                Keywords = "move keys block game dribble keys crossover",
+                Controls = { note("block game dribble keys on means the games own dribble keys are fully turned off, off means only the keys u bind replace the games, the rest still work") },
+            },
+            {
+                Title = "Auto Dribble",
+                Text = "why it waits a bit before moving",
+                Keywords = "auto dribble moves when guarded wait slow",
+                Controls = { note("moves when guarded only does a move with the ball, away from the rim, when a defender is inside guarded distance, so make that bigger if u want it to start earlier") },
+            },
+            {
+                Title = "Auto Guard",
+                Text = "how it moves u",
+                Keywords = "guard slide move with him facing detection",
+                Controls = { note("it reads where ur character is heading, slides with him and gives ground on a drive, it moves u with ur own move keys and the games guard key so no teleports, nothing is fully undetectable so play like a person would") },
+            },
+            {
+                Title = "Ankle Breaks",
+                Text = "when auto ankle break and anti ankle break work",
+                Keywords = "ankle break anti crossover blow by",
+                Controls = { note("auto ankle break only works with the ball, away from the rim, when a defender is right in front of u, anti ankle break works with auto guard and move with him on") },
+            },
+            {
+                Title = "Park",
+                Text = "auto take spot and auto queue",
+                Keywords = "spot queue park join next game",
+                Controls = { note("auto take spot joins the spot u stand on so no more spamming e, auto queue takes a spot again when ur game ends") },
+            },
+            {
+                Title = "Share Config",
+                Text = "export code and import code",
+                Keywords = "config share export import code copy paste preset blacktop slide big man",
+                Controls = { note("export code copies ur settings as one short code, import code pastes someone elses, ready made blacktop 1s, slide and big man are in the preset row on the shoot page") },
+            },
+            {
+                Title = "Keys",
+                Text = "every feature has a bind box next to its switch",
+                Keywords = "bind keybind toggle key",
+                Controls = { note("press bind then the key u want, that key turns the feature on and off while u play") },
+            },
+        },
+    })
+
+    ui:updates({ Version = Changelog.VERSION, Date = Changelog.DATE, Groups = Changelog.GROUPS, History = Changelog.HISTORY, Closing = Changelog.CLOSING })
+end
+
+return function(Loader: any): any
+    local REGISTRY = "__PracticalBasketballStop"
+    local MENU_ID = "Practical Basketball"
+    local env = getgenv and getgenv() or _G
+    local previous = env[REGISTRY]
+    if type(previous) == "function" then
+        pcall(previous)
+    end
+    local OkloUI = env.__OkloUiPrefetch
+    if type(OkloUI) ~= "table" and type(OkloUI) ~= "function" then
+        warn("[PB] interface core: OkloUI prefetch missing")
+        return nil
+    end
+    local running = true
+    local ui = OkloUI.new({
+        Title = "oklo: PB",
+        Subtitle = "basketball",
+        Version = Changelog.VERSION,
+        Changelog = Changelog,
+        Id = MENU_ID,
+        Folder = "oklo scripts/practicalbasketball",
+        Logo = { Emblem = true },
+        Footer = "oklo",
+        Discord = "https://discord.gg/oklo",
+        FirstRunInvite = true,
+        Thanks = true,
+        Width = 838,
+        Height = 562,
+        SidebarWidth = 200,
+        BoldTitles = true,
+        Theme = "Default",
+        OnUnload = function()
+            running = false
+            if env[REGISTRY] ~= nil then
+                env[REGISTRY] = nil
+            end
+        end,
+        OnReload = function()
+            if type(Loader) == "table" and type(Loader.teleport) == "function" then
+                pcall(Loader.teleport)
+            end
+        end,
+    })
+    if type(Loader) == "table" and type(Loader.teleport) == "function" then
+        pcall(Loader.teleport, function()
+            return running and ui.Window.State.AutoReload ~= false
+        end)
+    end
+    local built, failure = pcall(Interface.build, ui, {
+        resetCalibration = function() end,
+        playCombo = function() end,
+        playMove = function(_: string) end,
+        flip = function(flag: string, name: string)
+            local value = ui:get(flag) ~= true
+            ui:set(flag, value)
+            pcall(ui.Window.announce, ui.Window, name .. (if value then " on" else " off"))
+        end,
+        notify = function(text: string)
+            pcall(ui.Window.announce, ui.Window, text)
+        end,
+        status = function(): string
+            return "Auto Green is off"
+        end,
+    })
+    if not built then
+        warn("[PB] menu build: " .. tostring(failure))
+    end
+    ui:start()
+    env[REGISTRY] = function()
+        running = false
+        pcall(ui.unload, ui)
+    end
+    local api: { [string]: any } = {}
+    function api.Stop()
+        running = false
+        pcall(ui.unload, ui)
+    end
+    function api.PlayMove(_: string): boolean
+        return false
+    end
+    function api.PlayCombo() end
+    function api.Contest(): (number, number, boolean)
+        return 0, 0, false
+    end
+    function api.Glow(): number
+        return 0
+    end
+    return api
+end
