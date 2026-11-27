@@ -1,36 +1,5 @@
 local API: any = ...
 
-local function Stub(_name: string): any
-    return setmetatable({}, {
-        __index = function(_, Key)
-            if Key == "new" then
-                return function()
-                    local Self: any = {}
-                    Self.Value = 0
-                    Self.Gap = 0
-                    Self.Open = false
-                    Self.Glow = 0
-                    return Self
-                end
-            end
-            return function() end
-        end,
-    })
-end
-
-local Modules: { [string]: any } = {}
-setmetatable(Modules, {
-    __index = function(T, Key)
-        local M = Stub(Key)
-        T[Key] = M
-        return M
-    end,
-})
-
-local import: (string) -> any = function(Name: string): any
-    return Modules[Name]
-end
-
 local Config = {
     DEFAULTS = {},
     PARENT = {},
@@ -772,7 +741,7 @@ function Interface.build(ui: any, actions: { [string]: any }?)
     ui:updates({ Version = Changelog.VERSION, Date = Changelog.DATE, Groups = Changelog.GROUPS, History = Changelog.HISTORY, Closing = Changelog.CLOSING })
 end
 
-return function(Loader: any): any
+local function entry(Loader: any): any
     local REGISTRY = "__PracticalBasketballStop"
     local MENU_ID = "Practical Basketball"
     local env = getgenv and getgenv() or _G
@@ -780,11 +749,18 @@ return function(Loader: any): any
     if type(previous) == "function" then
         pcall(previous)
     end
-    local OkloUI = env.__OkloUiPrefetch
-    if type(OkloUI) ~= "table" and type(OkloUI) ~= "function" then
-        warn("[PB] interface core: OkloUI prefetch missing")
+    local source = env.__OkloUiPrefetch
+    env.__OkloUiPrefetch = nil
+    if type(source) ~= "string" then
+        warn("[PB] ui lib prefetch missing")
         return nil
     end
+    local chunk, problem = loadstring(source, "OkloUI")
+    if not chunk then
+        warn("[PB] ui lib compile: " .. tostring(problem))
+        return nil
+    end
+    local OkloUI = chunk()
     local running = true
     local ui = OkloUI.new({
         Title = "oklo: PB",
@@ -861,3 +837,5 @@ return function(Loader: any): any
     end
     return api
 end
+
+return entry(API)
